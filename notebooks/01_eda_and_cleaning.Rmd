@@ -1,0 +1,319 @@
+---
+title: "Exploratory Data Analysis & tidyverse Data Cleaning"
+subtitle: "Real Estate Investment Forecasting — Victoria, Australia (UNSW DATA9001)"
+output:
+  html_document:
+    toc: true
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, fig.width = 9, fig.height = 5.5)
+root_dir <- if (dir.exists("data")) "." else ".."
+```
+
+## 1. Libraries & Data Ingestion (`readr`)
+
+```{r libraries}
+library(tidyverse)  # dplyr, tidyr, readr, stringr, purrr, forcats, tibble, ggplot2
+library(scales)     # dollar and percent axis formatting
+library(ggrepel)    # non-overlapping suburb labels
+library(corrplot)   # correlation heatmap
+library(plotly)     # interactive EDA scatter plot
+
+# Read raw tables with readr::read_csv (preserving Median_price_2023 as character
+# first so non-numeric source errors can be audited programmatically).
+apartments_raw <- read_csv(
+  file.path(root_dir, "data", "Apartment_prices.csv"),
+  col_types = cols(Suburb_name = col_character(), Median_price_2023 = col_character()),
+  show_col_types = FALSE
+)
+historical_raw <- read_csv(
+  file.path(root_dir, "data", "Historical_demographic.csv"),
+  show_col_types = FALSE
+)
+projected_raw <- read_csv(
+  file.path(root_dir, "data", "Projected_demographic.csv"),
+  show_col_types = FALSE
+)
+```
+
+## 2. Programmatic Data-Quality Audit (`purrr` + `stringr` + `dplyr`)
+
+```{r data-audit}
+raw_tables <- list(
+  Apartment_prices       = apartments_raw,
+  Historical_demographic = historical_raw,
+  Projected_demographic  = projected_raw
+)
+
+audit_summary <- imap_dfr(raw_tables, \(df, name) {
+  tibble(
+    Dataset        = name,
+    Rows           = nrow(df),
+    Columns        = ncol(df),
+    Unique_Suburbs = n_distinct(df$Suburb_name),
+    Duplicate_Rows = sum(duplicated(df)),
+    Total_NAs      = sum(is.na(df))
+  )
+})
+print(audit_summary)
+
+# Check exact 3-way suburb overlap
+common_suburbs <- Reduce(
+  intersect,
+  list(apartments_raw$Suburb_name, historical_raw$Suburb_name, projected_raw$Suburb_name)
+)
+cat("Exact 3-way suburb overlap:", length(common_suburbs), "of", nrow(apartments_raw), "\n")
+
+# Flag non-numeric price entries (stringr::str_detect)
+non_numeric_prices <- apartments_raw |>
+  filter(str_detect(Median_price_2023, "[^0-9.]"))
+print(non_numeric_prices)
+
+# Flag missing values by column
+missing_hist <- historical_raw |>
+  filter(if_any(everything(), is.na))
+print(missing_hist)
+
+# Count negative unemployment rates in historical & projected tables
+neg_unemp_hist <- sum(historical_raw$Historical_unemployment_rate < 0, na.rm = TRUE)
+neg_unemp_proj <- sum(projected_raw$Projected_unemployment_rate < 0, na.rm = TRUE)
+cat("Negative unemployment rows — Historical:", neg_unemp_hist, "| Projected:", neg_unemp_proj, "\n")
+```
+
+## 3. Merging & `tidyverse` Cleaning Pipeline (`dplyr` + `readr`)
+
+```{r cleaning-pipeline}
+# Step 1: Join all three tables on Suburb_name (1:1 exact match across 458 suburbs)
+merged_raw <- apartments_raw |>
+  left_join(historical_raw, by = "Suburb_name") |>
+  left_join(projected_raw, by = "Suburb_name")
+
+# Step 2: Parse corrupted price string ("309334x" -> 309334) and verify zero NAs introduced
+merged_parsed <- merged_raw |>
+  mutate(Median_price_2023 = parse_number(Median_price_2023))
+
+stopifnot(sum(is.na(merged_parsed$Median_price_2023)) == 0)
+
+# Step 3: IQR outlier detection on Median_price_2023
+price_outliers <- merged_parsed |>
+  mutate(
+    Q1          = quantile(Median_price_2023, 0.25, na.rm = TRUE),
+    Q3          = quantile(Median_price_2023, 0.75, na.rm = TRUE),
+    IQR_val     = Q3 - Q1,
+    lower_bound = Q1 - 1.5 * IQR_val,
+    upper_bound = Q3 + 1.5 * IQR_val,
+    is_outlier  = Median_price_2023 < lower_bound | Median_price_2023 > upper_bound
+  ) |>
+  filter(is_outlier) |>
+  select(Suburb_name, Median_price_2023, upper_bound) |>
+  arrange(desc(Median_price_2023))
+print(price_outliers)
+
+# Step 4: Clean missing income (mean imputation matching original EDA.Rmd),
+# replace extreme 10x MAFFRA outlier with column median, and fix negative unemployment via across()
+income_mean  <- mean(merged_parsed$Historical_median_income, na.rm = TRUE)
+price_median <- median(merged_parsed$Median_price_2023, na.rm = TRUE)
+
+final_data <- merged_parsed |>
+  mutate(
+    Historical_median_income = if_else(
+      is.na(Historical_median_income),
+      income_mean,
+      Historical_median_income
+    ),
+    Median_price_2023 = if_else(
+      Suburb_name == "MAFFRA",
+      price_median,
+      Median_price_2023
+    ),
+    across(ends_with("unemployment_rate"), abs)
+  )
+
+# Post-cleaning assertions
+stopifnot(
+  nrow(final_data) == 458,
+  sum(is.na(final_data)) == 0,
+  all(final_data$Historical_unemployment_rate >= 0),
+  all(final_data$Projected_unemployment_rate >= 0)
+)
+
+# Save cleaned dataset & audit summary
+write_csv(final_data, file.path(root_dir, "data", "merged_cleaned_data.csv"))
+
+detailed_audit <- tibble(
+  Issue = c(
+    "Non-numeric character in price",
+    "Missing historical median income",
+    "Extreme 10x price outlier (IQR)",
+    "Negative historical unemployment rate",
+    "Negative projected unemployment rate"
+  ),
+  Affected_Records = c(
+    nrow(non_numeric_prices),
+    nrow(missing_hist),
+    1L,
+    neg_unemp_hist,
+    neg_unemp_proj
+  ),
+  Example = c(
+    "NORLANE: '309334x'",
+    "POINT LONSDALE: NA",
+    "MAFFRA: $4,202,660",
+    "TATURA: -3.05%, FRANKSTON: -2.01%",
+    "TATURA: -3.13%, FRANKSTON: -2.05%"
+  ),
+  Tidyverse_Fix = c(
+    "readr::parse_number() -> $309,334",
+    sprintf("dplyr::if_else() -> mean ($%.2f)", income_mean),
+    sprintf("dplyr::if_else() -> median ($%.1f)", price_median),
+    "dplyr::mutate(across(ends_with('unemployment_rate'), abs))",
+    "dplyr::mutate(across(ends_with('unemployment_rate'), abs))"
+  )
+)
+write_csv(detailed_audit, file.path(root_dir, "results", "data_quality_audit.csv"))
+print(detailed_audit)
+```
+
+## 4. Exploratory Data Analysis & Publication-Grade Visuals (`ggplot2`)
+
+### 4.1 Correlation Matrix
+
+```{r fig01-corr}
+historical_numeric_vars <- final_data |>
+  select(
+    `Median Price (2023)`   = Median_price_2023,
+    `Population Growth (%)` = Historical_population_growth,
+    `Median Income ($)`     = Historical_median_income,
+    `Unemployment Rate (%)` = Historical_unemployment_rate
+  )
+
+correlation_matrix <- cor(historical_numeric_vars, use = "complete.obs")
+print(round(correlation_matrix, 4))
+
+png(
+  file.path(root_dir, "figures", "fig01_correlation_matrix.png"),
+  width = 2100, height = 1500, res = 260
+)
+corrplot(
+  correlation_matrix,
+  method      = "color",
+  type        = "upper",
+  addCoef.col = "black",
+  number.cex  = 0.95,
+  tl.cex      = 0.9,
+  tl.col      = "#1B2A4A",
+  tl.srt      = 35,
+  col         = colorRampPalette(c("#B2182B", "#F7F7F7", "#2166AC"))(200),
+  mar         = c(0, 0, 2, 0),
+  title       = "Correlation Matrix — Historical Suburb Drivers vs. 2023 Median Price"
+)
+dev.off()
+```
+
+### 4.2 Unemployment Rate vs. Population Growth by Priority Growth Zone
+
+```{r fig02-unemp-pop}
+p_unemp_pop <- final_data |>
+  mutate(
+    Priority_Label = factor(
+      Historical_priority_growth_area,
+      levels = c(0, 1),
+      labels = c("Non-Priority Area", "Priority Growth Area")
+    )
+  ) |>
+  ggplot(aes(x = Historical_unemployment_rate, y = Historical_population_growth, color = Priority_Label)) +
+  geom_point(alpha = 0.65, size = 2.0) +
+  geom_smooth(method = "lm", se = TRUE, alpha = 0.15, linewidth = 1.0) +
+  scale_color_manual(
+    values = c("Non-Priority Area" = "#1D4E89", "Priority Growth Area" = "#D95D39"),
+    name   = "Zone Classification"
+  ) +
+  labs(
+    title    = "Historical Unemployment Rate vs. Population Growth by Priority Zone",
+    subtitle = "Non-priority suburbs average higher population growth across unemployment levels (n = 458)",
+    x        = "Historical Unemployment Rate (%)",
+    y        = "Historical Population Growth (%)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title       = element_text(face = "bold", color = "#0F2942", size = 13),
+    plot.subtitle    = element_text(color = "#4A5568", size = 10),
+    legend.position  = "bottom",
+    panel.grid.minor = element_blank()
+  )
+
+print(p_unemp_pop)
+ggsave(
+  file.path(root_dir, "figures", "fig02_unemp_vs_pop_priority.png"),
+  plot = p_unemp_pop, width = 8.5, height = 5.2, dpi = 300, bg = "white"
+)
+```
+
+### 4.3 Top 20 Suburbs by Historical Population Growth (`ggrepel`)
+
+```{r fig03-top20}
+top_growth <- final_data |>
+  arrange(desc(Historical_population_growth)) |>
+  slice_head(n = 20)
+
+p_top20 <- ggplot(top_growth, aes(x = Historical_population_growth, y = Median_price_2023)) +
+  geom_point(aes(color = Median_price_2023), size = 3.8, alpha = 0.9) +
+  geom_text_repel(
+    aes(label = Suburb_name),
+    size = 3.1, fontface = "bold", color = "#1A202C",
+    box.padding = 0.4, point.padding = 0.3, max.overlaps = 30
+  ) +
+  scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
+  scale_color_viridis_c(
+    option = "viridis",
+    labels = label_dollar(scale = 1e-3, suffix = "K"),
+    name   = "2023 Median Price"
+  ) +
+  labs(
+    title    = "Top 20 Victorian Suburbs by Historical Population Growth",
+    subtitle = "High-growth suburbs with lower 2023 entry prices (e.g., Ivanhoe East, Seaford) stand out as value candidates",
+    x        = "Historical Population Growth (%)",
+    y        = "Median Apartment Price (2023, AUD)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title       = element_text(face = "bold", color = "#0F2942", size = 13),
+    plot.subtitle    = element_text(color = "#4A5568", size = 10),
+    panel.grid.minor = element_blank()
+  )
+
+print(p_top20)
+ggsave(
+  file.path(root_dir, "figures", "fig03_top20_pop_growth.png"),
+  plot = p_top20, width = 9.0, height = 5.6, dpi = 300, bg = "white"
+)
+```
+
+### 4.4 Distribution & Price-Ranking Checks
+
+```{r distributions-and-rankings}
+# Numeric distributions using tidy-eval .data[[col]]
+final_data |>
+  select(Median_price_2023, Historical_population_growth, Historical_median_income, Historical_unemployment_rate) |>
+  pivot_longer(everything(), names_to = "Variable", values_to = "Value") |>
+  ggplot(aes(x = Value)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 28, fill = "#2B6CB0", color = "white", alpha = 0.85) +
+  facet_wrap(~ Variable, scales = "free") +
+  labs(title = "Distributions of Cleaned Historical Variables (n = 458)", x = NULL, y = "Density") +
+  theme_minimal(base_size = 11) +
+  theme(plot.title = element_text(face = "bold", color = "#0F2942"))
+
+# Top 10 most expensive vs. affordable suburbs (using forcats::fct_reorder)
+top_exp <- final_data |>
+  slice_max(Median_price_2023, n = 10) |>
+  mutate(Suburb_name = fct_reorder(Suburb_name, Median_price_2023))
+
+ggplot(top_exp, aes(x = Suburb_name, y = Median_price_2023)) +
+  geom_col(fill = "#C53030", alpha = 0.85) +
+  coord_flip() +
+  scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
+  labs(title = "Top 10 Most Expensive Suburbs (2023)", x = NULL, y = "Median Apartment Price (AUD)") +
+  theme_minimal(base_size = 11)
+```

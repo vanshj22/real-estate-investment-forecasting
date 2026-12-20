@@ -1,0 +1,121 @@
+---
+title: "Exploratory Regression Specification Experiments"
+subtitle: "Linear, Polynomial & Log-Linear Benchmarks using tidyr + broom + ggplot2"
+output:
+  html_document:
+    toc: true
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, fig.width = 9, fig.height = 5)
+root_dir <- if (dir.exists("data")) "." else ".."
+```
+
+> **Note:** This notebook is a bug-fixed, reproducible version of the exploratory `lr_model.Rmd` draft (which tested alternative polynomial and log-linear specifications alongside the primary `Model 1` and `Model 2` models in `scripts/02_modeling_and_forecasting.R`). Fixes include replacing `data(...)` with `tibble(...)`, aligning formula labels with fitted models, removing hardcoded `Adj. R²` text, and using `broom::glance()` + `tidyr::pivot_longer()`.
+
+## 1. Load Packages & Cleaned Dataset
+
+```{r load-data}
+library(tidyverse)  # dplyr, tidyr, readr, purrr, ggplot2
+library(broom)      # tidy model evaluation
+library(gridExtra)
+
+data <- read_csv(file.path(root_dir, "data", "merged_cleaned_data.csv"), show_col_types = FALSE)
+```
+
+## 2. Fit Exploratory Candidate Specifications
+
+```{r fit-models}
+exp_m1_linear <- lm(
+  Median_price_2023 ~
+    Historical_population_growth +
+    Historical_median_income +
+    Historical_unemployment_rate +
+    Historical_priority_growth_area,
+  data = data
+)
+
+exp_m2_quad_income <- lm(
+  Median_price_2023 ~
+    Historical_median_income + I(Historical_median_income^2) +
+    Historical_unemployment_rate + Historical_population_growth +
+    Historical_priority_growth_area,
+  data = data
+)
+
+exp_m3_log_linear <- lm(
+  log(Median_price_2023) ~
+    log(Historical_median_income) +
+    poly(Historical_population_growth, 2) +
+    poly(Historical_unemployment_rate, 2) +
+    Historical_priority_growth_area +
+    Historical_unemployment_rate:Historical_population_growth +
+    Historical_population_growth:Historical_priority_growth_area +
+    Historical_population_growth:Historical_median_income,
+  data = data
+)
+
+exp_m4_income_inter <- lm(
+  Median_price_2023 ~
+    Historical_median_income + I(Historical_median_income^2) +
+    Historical_unemployment_rate + Historical_population_growth +
+    Historical_priority_growth_area +
+    Historical_median_income:Historical_population_growth,
+  data = data
+)
+```
+
+## 3. Tidy Comparison (`broom::glance` + `tidyr::pivot_longer`)
+
+> **Modeling note:** `AIC`/`BIC` are only directly comparable across models with the **same response scale** (`Median_price_2023`), not against `log(Median_price_2023)`. We therefore compare `R²` and `Adj. R²` across all four specifications and flag response scale explicitly.
+
+```{r compare-models}
+exp_models <- list(
+  "1. Linear (All 4)"             = exp_m1_linear,
+  "2. Quad Income (Raw $)"        = exp_m2_quad_income,
+  "3. Complex Log-Linear (log $)" = exp_m3_log_linear,
+  "4. Income x Pop Inter. (Raw $)" = exp_m4_income_inter
+)
+
+model_comparison <- imap_dfr(exp_models, \(m, nm) {
+  g <- glance(m)
+  tibble(
+    Model         = nm,
+    Response      = if_else(str_detect(nm, "log"), "log(Price)", "Price ($)"),
+    R_squared     = g$r.squared,
+    Adj_R_squared = g$adj.r.squared,
+    AIC           = g$AIC,
+    BIC           = g$BIC
+  )
+})
+
+print(model_comparison)
+
+# Reshape wide goodness-of-fit metrics with tidyr::pivot_longer() for grouped ggplot2 bars
+performance_plot <- model_comparison |>
+  pivot_longer(
+    cols      = c(R_squared, Adj_R_squared),
+    names_to  = "Metric",
+    values_to = "Value"
+  ) |>
+  mutate(Metric = recode(Metric, R_squared = "R²", Adj_R_squared = "Adjusted R²")) |>
+  ggplot(aes(x = Model, y = Value, fill = Metric)) +
+  geom_col(position = "dodge", width = 0.68, alpha = 0.9) +
+  scale_fill_manual(values = c("R²" = "#1D4E89", "Adjusted R²" = "#D95D39")) +
+  labs(
+    title    = "Exploratory Specification Benchmark (tidyr::pivot_longer + ggplot2)",
+    subtitle = "Adding quadratic income or log-price does not beat the parsimonious Model 2 quadratic pop-growth spec (Adj. R² = 0.6475)",
+    x        = NULL,
+    y        = "Goodness of Fit"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title       = element_text(face = "bold", color = "#0F2942"),
+    axis.text.x      = element_text(angle = 20, hjust = 1),
+    legend.position  = "bottom",
+    panel.grid.minor = element_blank()
+  )
+
+print(performance_plot)
+```

@@ -1,0 +1,6 @@
+Issue,Affected_Records,Example,Tidyverse_Fix
+Non-numeric character in price,1,NORLANE: '309334x',"readr::parse_number() -> $309,334"
+Missing historical median income,1,POINT LONSDALE: NA,dplyr::if_else() -> mean ($134322.08)
+Extreme 10x price outlier (IQR),1,"MAFFRA: $4,202,660",dplyr::if_else() -> median ($308809.5)
+Negative historical unemployment rate,22,"TATURA: -3.05%, FRANKSTON: -2.01%","dplyr::mutate(across(ends_with('unemployment_rate'), abs))"
+Negative projected unemployment rate,22,"TATURA: -3.13%, FRANKSTON: -2.05%","dplyr::mutate(across(ends_with('unemployment_rate'), abs))"

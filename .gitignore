@@ -1,0 +1,23 @@
+# R / RStudio artifacts
+.Rhistory
+.RData
+.RDataTmp
+.Ruserdata
+.Rproj.user/
+*.Rproj
+Rplots.pdf
+
+# Rendered notebook HTML & temporary LaTeX files
+notebooks/*.html
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+docs/*.tex
+docs/*.fls
+docs/*.fdb_latexmk
+
+# Logs & OS clutter
+*.log
+.DS_Store
+Thumbs.db
