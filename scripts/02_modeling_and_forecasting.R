@@ -170,33 +170,47 @@ write_csv(cv_summary, file.path(root_dir, "results", "cv_10fold_results.csv"))
 # ------------------------------------------------------------------------------
 # 5. Diagnostic & Fitted-vs-Actual Figures (ggplot2 + gridExtra)
 # ------------------------------------------------------------------------------
+# Editorial theme helper (Navy #0F2942, Teal #0E7C7B, Coral #D95D39, Amber #D99B26)
+theme_editorial <- function(base_size = 11.5) {
+  theme_classic(base_size = base_size) +
+    theme(
+      plot.title         = element_text(face = "bold", color = "#0F2942", size = base_size + 1.5),
+      plot.subtitle      = element_text(color = "#475569", size = base_size - 1.5, margin = margin(b = 8)),
+      axis.title         = element_text(color = "#1E293B", face = "bold", size = base_size - 0.8),
+      axis.text          = element_text(color = "#475569"),
+      axis.line          = element_line(color = "#CBD5E1"),
+      axis.ticks         = element_line(color = "#CBD5E1"),
+      panel.grid.major   = element_line(color = "#E2E8F0", linetype = "dashed", linewidth = 0.45),
+      legend.title       = element_text(color = "#0F2942", face = "bold", size = base_size - 1.5),
+      legend.text        = element_text(color = "#1E293B", size = base_size - 1.5),
+      plot.background    = element_rect(fill = "white", color = NA),
+      panel.background   = element_rect(fill = "white", color = NA)
+    )
+}
+
 make_fitted_plot <- function(model, title_label) {
   df_plot <- augment(model)
   r2_val  <- glance(model)$r.squared
 
   ggplot(df_plot, aes(x = Median_price_2023, y = .fitted)) +
-    geom_point(alpha = 0.55, color = "#1D4E89", size = 1.6) +
-    geom_abline(slope = 1, intercept = 0, color = "#C53030", linetype = "dashed", linewidth = 0.9) +
-    geom_smooth(method = "lm", se = TRUE, color = "#2F855A", fill = "#68D391", alpha = 0.2, linewidth = 0.8) +
+    geom_point(alpha = 0.52, color = "#0F2942", size = 1.65) +
+    geom_abline(slope = 1, intercept = 0, color = "#D95D39", linetype = "dashed", linewidth = 0.95) +
+    geom_smooth(method = "lm", se = TRUE, color = "#0E7C7B", fill = "#0E7C7B", alpha = 0.16, linewidth = 0.9) +
     scale_x_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
-    scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
+    scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K"), expand = expansion(mult = c(0.05, 0.12))) +
     annotate(
       "label",
       x = min(df_plot$Median_price_2023) + 0.16 * diff(range(df_plot$Median_price_2023)),
-      y = max(df_plot$.fitted) - 0.08 * diff(range(df_plot$.fitted)),
+      y = max(df_plot$.fitted) - 0.04 * diff(range(df_plot$.fitted)),
       label = sprintf("R² = %.4f", r2_val),
-      size = 3.8, fontface = "bold", color = "#0F2942", fill = "#EDF2F7"
+      size = 3.7, fontface = "bold", color = "#0F2942", fill = "#F0F7FA", label.size = 0.35
     ) +
     labs(
       title = title_label,
       x     = "Actual 2023 Median Price (AUD)",
       y     = "Fitted 2023 Median Price (AUD)"
     ) +
-    theme_minimal(base_size = 11) +
-    theme(
-      plot.title       = element_text(face = "bold", color = "#0F2942", size = 12),
-      panel.grid.minor = element_blank()
-    )
+    theme_editorial(11)
 }
 
 p_fit1 <- make_fitted_plot(model_1, "Model 1 — Linear Baseline")
@@ -216,36 +230,32 @@ diag_df <- augment(model_2) |>
   )
 
 d1 <- ggplot(diag_df, aes(x = .fitted, y = .resid)) +
-  geom_point(alpha = 0.55, color = "#1D4E89", size = 1.4) +
-  geom_smooth(method = "loess", se = FALSE, color = "#D95D39", linewidth = 0.9) +
-  geom_hline(yintercept = 0, linetype = "dashed", color = "#2D3748") +
+  geom_point(alpha = 0.52, color = "#0F2942", size = 1.45) +
+  geom_smooth(method = "loess", se = FALSE, color = "#D95D39", linewidth = 0.95) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "#475569") +
   scale_x_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
   scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
   labs(title = "Residuals vs. Fitted", x = "Fitted Values", y = "Residuals") +
-  theme_minimal(base_size = 10.5) +
-  theme(plot.title = element_text(face = "bold", color = "#0F2942"))
+  theme_editorial(10.5)
 
 d2 <- ggplot(diag_df, aes(sample = .std.resid)) +
-  stat_qq(alpha = 0.55, color = "#1D4E89", size = 1.4) +
-  stat_qq_line(color = "#D95D39", linewidth = 0.9) +
+  stat_qq(alpha = 0.52, color = "#0F2942", size = 1.45) +
+  stat_qq_line(color = "#D95D39", linewidth = 0.95) +
   labs(title = "Normal Q-Q Plot", x = "Theoretical Quantiles", y = "Standardized Residuals") +
-  theme_minimal(base_size = 10.5) +
-  theme(plot.title = element_text(face = "bold", color = "#0F2942"))
+  theme_editorial(10.5)
 
 d3 <- ggplot(diag_df, aes(x = .fitted, y = sqrt_abs_std_resid)) +
-  geom_point(alpha = 0.55, color = "#1D4E89", size = 1.4) +
-  geom_smooth(method = "loess", se = FALSE, color = "#D95D39", linewidth = 0.9) +
+  geom_point(alpha = 0.52, color = "#0E7C7B", size = 1.45) +
+  geom_smooth(method = "loess", se = FALSE, color = "#D95D39", linewidth = 0.95) +
   scale_x_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
   labs(title = "Scale-Location (Homoskedasticity)", x = "Fitted Values", y = "sqrt(|Std. Residuals|)") +
-  theme_minimal(base_size = 10.5) +
-  theme(plot.title = element_text(face = "bold", color = "#0F2942"))
+  theme_editorial(10.5)
 
 d4 <- ggplot(diag_df, aes(x = obs_order, y = .cooksd)) +
-  geom_col(fill = "#1D4E89", alpha = 0.75, width = 0.8) +
-  geom_hline(yintercept = 4 / nrow(diag_df), linetype = "dashed", color = "#D95D39", linewidth = 0.8) +
+  geom_col(fill = "#0E7C7B", alpha = 0.82, width = 0.8) +
+  geom_hline(yintercept = 4 / nrow(diag_df), linetype = "dashed", color = "#D95D39", linewidth = 0.85) +
   labs(title = "Cook's Distance (Influential Suburbs)", x = "Observation Index", y = "Cook's Distance") +
-  theme_minimal(base_size = 10.5) +
-  theme(plot.title = element_text(face = "bold", color = "#0F2942"))
+  theme_editorial(10.5)
 
 g_diag <- arrangeGrob(d1, d2, d3, d4, ncol = 2, top = "Regression Diagnostics — Model 2 (Quadratic + Interactions)")
 ggsave(
@@ -380,32 +390,30 @@ top10_base <- base_forecast |>
   mutate(Suburb_name = fct_reorder(Suburb_name, Total_Upside_Pct))
 
 p_top10 <- ggplot(top10_base, aes(x = Suburb_name, y = Total_Upside_Pct, fill = Priority_Label)) +
-  geom_col(alpha = 0.88, width = 0.72) +
+  geom_col(alpha = 0.92, width = 0.72) +
   geom_text(
     aes(label = sprintf("+%.1f%%  ($%sK -> $%sK)",
                         Total_Upside_Pct,
                         round(Median_price_2023 / 1e3),
                         round(Predicted_Base / 1e3))),
-    hjust = -0.05, size = 3.1, fontface = "bold", color = "#1A202C"
+    hjust = -0.05, size = 3.1, fontface = "bold", color = "#1E293B"
   ) +
   coord_flip() +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.42)), labels = \(x) paste0(x, "%")) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.44)), labels = \(x) paste0(x, "%")) +
   scale_fill_manual(
-    values = c("Regular Area" = "#1D4E89", "Priority Growth Area" = "#D95D39"),
-    name   = "Area Type"
+    values = c("Regular Area" = "#0F2942", "Priority Growth Area" = "#D95D39"),
+    name   = NULL
   ) +
   labs(
     title    = "Top 10 Suburbs by Implied Next-Year Upside (Base Projected Data)",
-    subtitle = "Driven largely by mean reversion on low-base suburbs (e.g., Montrose $67K -> $270K); see fundamental lift analysis",
+    subtitle = "Driven largely by mean reversion on low-base suburbs (Montrose $67K -> $270K); see fundamental lift analysis",
     x        = NULL,
     y        = "Implied Price Change vs. 2023 Actual (%)"
   ) +
-  theme_minimal(base_size = 11.5) +
+  theme_editorial(11.5) +
   theme(
-    plot.title       = element_text(face = "bold", color = "#0F2942", size = 12.5),
-    plot.subtitle    = element_text(color = "#4A5568", size = 9.5),
-    legend.position  = "bottom",
-    panel.grid.minor = element_blank()
+    legend.position      = "top",
+    legend.justification = "left"
   )
 
 ggsave(
@@ -415,13 +423,13 @@ ggsave(
 
 # Price segment scatter with ggrepel (fixes clipped "dable: MONTROSE" & shows real sign!)
 p_segments <- ggplot(base_forecast, aes(x = Median_price_2023, y = Total_Upside_Pct)) +
-  geom_hline(yintercept = 0, linetype = "dashed", color = "#718096", linewidth = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "#94A3B8", linewidth = 0.75) +
   geom_point(aes(color = Projected_population_growth), alpha = 0.65, size = 2.0) +
-  geom_smooth(method = "loess", se = TRUE, color = "#C53030", alpha = 0.15, linewidth = 0.9) +
+  geom_smooth(method = "loess", se = TRUE, color = "#D95D39", fill = "#D95D39", alpha = 0.14, linewidth = 0.95) +
   geom_point(
     data = tier_shortlist,
     aes(x = Median_price_2023, y = Total_Upside_Pct),
-    shape = 21, size = 4.5, stroke = 1.6, color = "#0F2942", fill = "#F6AD55"
+    shape = 21, size = 4.6, stroke = 1.6, color = "#0F2942", fill = "#D99B26"
   ) +
   geom_label_repel(
     data = tier_shortlist,
@@ -429,24 +437,19 @@ p_segments <- ggplot(base_forecast, aes(x = Median_price_2023, y = Total_Upside_
       x = Median_price_2023, y = Total_Upside_Pct,
       label = sprintf("%s: %s (+%.1f%%)", str_extract(Price_Tier, "^[^ ]+"), Suburb_name, Total_Upside_Pct)
     ),
-    size = 3.2, fontface = "bold", color = "#0F2942", fill = "#FFFBEB",
+    size = 3.2, fontface = "bold", color = "#0F2942", fill = "#FFF7F5",
     box.padding = 0.6, point.padding = 0.4, nudge_y = 28
   ) +
   scale_x_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
-  scale_y_continuous(labels = \(x) paste0(x, "%")) +
-  scale_color_viridis_c(option = "mako", direction = -1, name = "Projected Pop.\nGrowth (%)") +
+  scale_y_continuous(labels = \(x) paste0(x, "%"), expand = expansion(mult = c(0.06, 0.16))) +
+  scale_color_gradientn(colours = c("#CBD5E1", "#0E7C7B", "#0F2942"), name = "Projected Pop.\nGrowth (%)") +
   labs(
     title    = "2023 Baseline Price vs. Implied Next-Year Return by Price Segment",
-    subtitle = "Low-base suburbs show largest % reversion; negative values preserved (abs() bug removed)",
+    subtitle = "Low-base suburbs show largest % reversion; 183 of 458 suburbs carry negative implied change",
     x        = "Current Median Apartment Price (2023, AUD)",
     y        = "Implied Price Change (%)"
   ) +
-  theme_minimal(base_size = 11.5) +
-  theme(
-    plot.title       = element_text(face = "bold", color = "#0F2942", size = 12.5),
-    plot.subtitle    = element_text(color = "#4A5568", size = 9.5),
-    panel.grid.minor = element_blank()
-  )
+  theme_editorial(11.5)
 
 ggsave(
   file.path(root_dir, "figures", "fig06_price_vs_return_segments.png"),
@@ -463,29 +466,27 @@ top20_resid <- aug_m2 |>
   mutate(Suburb_name = fct_reorder(Suburb_name, .resid))
 
 p_resid <- ggplot(top20_resid, aes(x = Suburb_name, y = .resid, fill = Error_Type)) +
-  geom_col(alpha = 0.88, width = 0.72) +
-  geom_hline(yintercept = 0, color = "#1A202C", linewidth = 0.7) +
+  geom_col(alpha = 0.9, width = 0.72) +
+  geom_hline(yintercept = 0, color = "#0F2942", linewidth = 0.75) +
   coord_flip() +
   scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
   scale_fill_manual(
     values = c(
-      "Under-predicted (Actual > Fitted)" = "#2F855A",
-      "Over-predicted (Actual < Fitted)"  = "#DD6B20"
+      "Under-predicted (Actual > Fitted)" = "#0E7C7B",
+      "Over-predicted (Actual < Fitted)"  = "#D95D39"
     ),
     name = NULL
   ) +
   labs(
-    title    = "Model 2 Residual Analysis — Top 20 Suburbs by Absolute Prediction Error",
+    title    = "Model 2 Residual Analysis — Top 20 Suburbs by Absolute Error",
     subtitle = "Positive residual = Actual > Fitted (under-predicted); Negative = Actual < Fitted (over-predicted)",
     x        = NULL,
     y        = "Residual (Actual - Fitted, AUD)"
   ) +
-  theme_minimal(base_size = 11) +
+  theme_editorial(11) +
   theme(
-    plot.title       = element_text(face = "bold", color = "#0F2942", size = 12),
-    plot.subtitle    = element_text(color = "#4A5568", size = 9.5),
-    legend.position  = "bottom",
-    panel.grid.minor = element_blank()
+    legend.position      = "top",
+    legend.justification = "left"
   )
 
 ggsave(

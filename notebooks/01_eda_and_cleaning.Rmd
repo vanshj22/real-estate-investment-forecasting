@@ -194,20 +194,21 @@ print(round(correlation_matrix, 4))
 
 png(
   file.path(root_dir, "figures", "fig01_correlation_matrix.png"),
-  width = 2100, height = 1500, res = 260
+  width = 2100, height = 1500, res = 300
 )
 corrplot(
   correlation_matrix,
   method      = "color",
   type        = "upper",
-  addCoef.col = "black",
-  number.cex  = 0.95,
-  tl.cex      = 0.9,
-  tl.col      = "#1B2A4A",
-  tl.srt      = 35,
-  col         = colorRampPalette(c("#B2182B", "#F7F7F7", "#2166AC"))(200),
+  diag        = FALSE,
+  addCoef.col = "#1E293B",
+  number.cex  = 1.0,
+  tl.cex      = 0.92,
+  tl.col      = "#0F2942",
+  tl.srt      = 32,
+  col         = colorRampPalette(c("#D95D39", "#F8FAFC", "#0F2942"))(200),
   mar         = c(0, 0, 2, 0),
-  title       = "Correlation Matrix — Historical Suburb Drivers vs. 2023 Median Price"
+  title       = "Historical Driver Correlations vs. 2023 Median Price (n = 458)"
 )
 dev.off()
 ```
@@ -224,24 +225,31 @@ p_unemp_pop <- final_data |>
     )
   ) |>
   ggplot(aes(x = Historical_unemployment_rate, y = Historical_population_growth, color = Priority_Label)) +
-  geom_point(alpha = 0.65, size = 2.0) +
-  geom_smooth(method = "lm", se = TRUE, alpha = 0.15, linewidth = 1.0) +
+  geom_point(alpha = 0.62, size = 2.0) +
+  geom_smooth(method = "lm", se = TRUE, alpha = 0.14, linewidth = 1.05) +
   scale_color_manual(
-    values = c("Non-Priority Area" = "#1D4E89", "Priority Growth Area" = "#D95D39"),
-    name   = "Zone Classification"
+    values = c("Non-Priority Area" = "#0F2942", "Priority Growth Area" = "#D95D39"),
+    name   = NULL
   ) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.14))) +
   labs(
-    title    = "Historical Unemployment Rate vs. Population Growth by Priority Zone",
+    title    = "Unemployment Rate vs. Population Growth by Priority Zone",
     subtitle = "Non-priority suburbs average higher population growth across unemployment levels (n = 458)",
     x        = "Historical Unemployment Rate (%)",
     y        = "Historical Population Growth (%)"
   ) +
-  theme_minimal(base_size = 12) +
+  theme_classic(base_size = 12) +
   theme(
-    plot.title       = element_text(face = "bold", color = "#0F2942", size = 13),
-    plot.subtitle    = element_text(color = "#4A5568", size = 10),
-    legend.position  = "bottom",
-    panel.grid.minor = element_blank()
+    plot.title         = element_text(face = "bold", color = "#0F2942", size = 13),
+    plot.subtitle      = element_text(color = "#475569", size = 10, margin = margin(b = 8)),
+    axis.title         = element_text(color = "#1E293B", face = "bold", size = 10.5),
+    axis.text          = element_text(color = "#475569"),
+    axis.line          = element_line(color = "#CBD5E1"),
+    axis.ticks         = element_line(color = "#CBD5E1"),
+    panel.grid.major   = element_line(color = "#E2E8F0", linetype = "dashed", linewidth = 0.45),
+    legend.position    = "top",
+    legend.justification = "left",
+    legend.text        = element_text(color = "#1E293B", size = 10)
   )
 
 print(p_unemp_pop)
@@ -259,29 +267,37 @@ top_growth <- final_data |>
   slice_head(n = 20)
 
 p_top20 <- ggplot(top_growth, aes(x = Historical_population_growth, y = Median_price_2023)) +
-  geom_point(aes(color = Median_price_2023), size = 3.8, alpha = 0.9) +
+  geom_point(aes(color = Median_price_2023), size = 3.8, alpha = 0.92) +
   geom_text_repel(
     aes(label = Suburb_name),
-    size = 3.1, fontface = "bold", color = "#1A202C",
-    box.padding = 0.4, point.padding = 0.3, max.overlaps = 30
+    size = 3.0, fontface = "bold", color = "#1E293B",
+    box.padding = 0.42, point.padding = 0.3, max.overlaps = 30
   ) +
-  scale_y_continuous(labels = label_dollar(scale = 1e-3, suffix = "K")) +
-  scale_color_viridis_c(
-    option = "viridis",
+  scale_y_continuous(
     labels = label_dollar(scale = 1e-3, suffix = "K"),
-    name   = "2023 Median Price"
+    expand = expansion(mult = c(0.08, 0.14))
+  ) +
+  scale_color_gradientn(
+    colours = c("#0E7C7B", "#0F2942", "#D99B26", "#D95D39"),
+    labels  = label_dollar(scale = 1e-3, suffix = "K"),
+    name    = "2023 Price"
   ) +
   labs(
     title    = "Top 20 Victorian Suburbs by Historical Population Growth",
-    subtitle = "High-growth suburbs with lower 2023 entry prices (e.g., Ivanhoe East, Seaford) stand out as value candidates",
+    subtitle = "High-growth suburbs at lower entry prices (Ivanhoe East, Seaford) stand out as value candidates",
     x        = "Historical Population Growth (%)",
     y        = "Median Apartment Price (2023, AUD)"
   ) +
-  theme_minimal(base_size = 12) +
+  theme_classic(base_size = 12) +
   theme(
     plot.title       = element_text(face = "bold", color = "#0F2942", size = 13),
-    plot.subtitle    = element_text(color = "#4A5568", size = 10),
-    panel.grid.minor = element_blank()
+    plot.subtitle    = element_text(color = "#475569", size = 10, margin = margin(b = 8)),
+    axis.title       = element_text(color = "#1E293B", face = "bold", size = 10.5),
+    axis.text        = element_text(color = "#475569"),
+    axis.line        = element_line(color = "#CBD5E1"),
+    axis.ticks       = element_line(color = "#CBD5E1"),
+    panel.grid.major = element_line(color = "#E2E8F0", linetype = "dashed", linewidth = 0.45),
+    legend.position  = "right"
   )
 
 print(p_top20)
